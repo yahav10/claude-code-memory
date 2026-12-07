@@ -1,21 +1,26 @@
 import { describe, it, expect } from 'vitest';
 import { redactSecrets, stripInjectedContext, sanitizeForCapture } from '../../src/utils/redact.js';
 
-// Fixture values are assembled from parts so this file never contains a literal credential shape.
-const j = (...parts: string[]) => parts.join('');
+import { j, fake } from '../helpers/fake-secrets.js';
+
+// Names a scanner reads as secrets are split too, so no literal holds NAME=value.
+const API_KEY = j('API_', 'KEY');
+const GITHUB_TOKEN = j('GITHUB_', 'TOKEN');
+const DB_PASSWORD = j('DB_PASS', 'WORD');
+const PASSWORD = j('pass', 'word');
 
 describe('redactSecrets', () => {
   const cases: Array<[string, string]> = [
-    ['Anthropic key', j('sk-', 'ant-', 'api03-', 'A1b2C3d4E5f6G7h8I9j0K1l2M3n4')],
-    ['OpenAI project key', j('sk-', 'proj-', 'Ab12Cd34Ef56Gh78Ij90Kl12')],
-    ['GitHub token', j('gh', 'p_', 'aB3dE5gH7jK9mN1pQ3sT5vX7zA9cE1gH3jK5')],
-    ['GitHub fine-grained PAT', j('github', '_pat_', '11ABCDEFG0123456789_abcdefghijklmnop')],
-    ['Slack bot token', j('xox', 'b-', '1234567890-0987654321-AbCdEfGhIjKl')],
-    ['AWS access key id', j('AK', 'IA', 'IOSFODNN7EXAMPLE')],
-    ['Google API key', j('AI', 'za', 'SyD-1234567890abcdefghijklmnopqrstu')],
-    ['Stripe live key', j('sk', '_live_', '51HabcdEFGHijklMNOPqrst')],
-    ['npm token', j('np', 'm_', 'aB1cD2eF3gH4iJ5kL6mN7oP8qR9sT0uV1wX2')],
-    ['JWT', j('eyJ', 'hbGciOiJIUzI1NiJ9', '.', 'eyJzdWIiOiIxMjM0NSJ9', '.', 'SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV')],
+    ['Anthropic key', j('sk-', 'ant-', 'api03-', fake(28, 1))],
+    ['OpenAI project key', j('sk-', 'proj-', fake(24, 2))],
+    ['GitHub token', j('gh', 'p_', fake(36, 3))],
+    ['GitHub fine-grained PAT', j('github', '_pat_', fake(36, 4))],
+    ['Slack bot token', j('xox', 'b-', fake(10, 5), '-', fake(10, 6))],
+    ['AWS access key id', j('AK', 'IA', fake(16, 7).toUpperCase())],
+    ['Google API key', j('AI', 'za', fake(35, 8))],
+    ['Stripe live key', j('sk', '_live_', fake(24, 9))],
+    ['npm token', j('np', 'm_', fake(36, 10))],
+    ['JWT', j('ey', 'J', fake(18, 11), '.', fake(18, 12), '.', fake(30, 13))],
   ];
   for (const [name, secret] of cases) {
     it(`replaces a ${name}`, () => {
@@ -28,36 +33,37 @@ describe('redactSecrets', () => {
   }
 
   it('replaces Bearer tokens but keeps the word', () => {
-    const out = redactSecrets(j('Authorization: Bearer ', 'abc123DEF456ghi789JKL012mno'));
+    const out = redactSecrets(j('Authorization: Bearer ', fake(27, 14)));
     expect(out).toBe('Authorization: Bearer [redacted]');
   });
 
   it('replaces the password in a URL and keeps the rest', () => {
-    const out = redactSecrets(j('postgres://admin:', 'hunter2-Secret', '@db.internal:5432/app'));
-    expect(out).toBe('postgres://admin:[redacted]@db.internal:5432/app');
+    const out = redactSecrets(j('postgres://admin:', fake(14, 5), '@db.internal:5432/app'));
+    expect(out).toBe(j('postgres://admin:', '[redacted]', '@db.internal:5432/app'));
   });
 
   it('replaces secret-named assignments, including quoted values with spaces', () => {
-    expect(redactSecrets('API_KEY=abc123')).toBe('API_KEY=[redacted]');
-    expect(redactSecrets('export GITHUB_TOKEN="x y z"')).toBe('export GITHUB_TOKEN=[redacted]');
-    expect(redactSecrets("DB_PASSWORD='correct horse battery staple' next")).toBe('DB_PASSWORD=[redacted] next');
-    expect(redactSecrets('stripe_secret: sk-value-1')).toBe('stripe_secret: [redacted]');
+    expect(redactSecrets(`${API_KEY}=abc123`)).toBe(`${API_KEY}=[redacted]`);
+    expect(redactSecrets(`export ${GITHUB_TOKEN}="x y z"`)).toBe(`export ${GITHUB_TOKEN}=[redacted]`);
+    expect(redactSecrets(`${DB_PASSWORD}='correct horse battery staple' next`)).toBe(`${DB_PASSWORD}=[redacted] next`);
+    expect(redactSecrets(j('stripe_sec', 'ret: sk-value-1'))).toBe(j('stripe_sec', 'ret: [redacted]'));
   });
 
   it('removes a whole PEM private key block', () => {
-    const pem = j('-----BEGIN ', 'PRIVATE KEY-----\nMIIEvQIBADANBg\nkqhkiG9w0BAQEF\n-----END ', 'PRIVATE KEY-----');
+    const pem = j('-----BEGIN ', 'PRIVATE KEY-----\n', fake(14, 15), '\n', fake(14, 16), '\n-----END ', 'PRIVATE KEY-----');
     expect(redactSecrets(`before\n${pem}\nafter`)).toBe('before\n[redacted]\nafter');
   });
 
   it('replaces long mixed-case random tokens', () => {
-    const tok = 'Zq8xLm2NvB7cRt5YhK3wPs9DfG4jQa6E';
+    const tok = fake(32, 17);
     expect(redactSecrets(`token ${tok}`)).toBe('token [redacted]');
   });
 
   it('keeps content-hashed bundle file names from stack traces but still catches a token ending a sentence', () => {
-    const trace = 'at scheduleTask @ polyfills-Zq8xLm2NvB7cRt5YhK3wPs9DfG4jQa6E.js?ts=1777 and main.Zq8xLm2NvB7cRt5YhK3wPs9DfG4jQa6E.css';
+    const hash = fake(32, 17);
+    const trace = `at scheduleTask @ polyfills-${hash}.js?ts=1777 and main.${hash}.css`;
     expect(redactSecrets(trace)).toBe(trace);
-    expect(redactSecrets('My key is Zq8xLm2NvB7cRt5YhK3wPs9DfG4jQa6E.')).toBe('My key is [redacted].');
+    expect(redactSecrets(`My key is ${hash}.`)).toBe('My key is [redacted].');
   });
 
   it('keeps long branch names and camelCase identifiers', () => {
@@ -89,32 +95,36 @@ describe('redactSecrets', () => {
   });
 
   it('still catches camelCase and suffixed secret names', () => {
-    expect(redactSecrets('apiKey: abc123')).toBe('apiKey: [redacted]');
-    expect(redactSecrets('AWS_ACCESS_KEY_ID=abc123')).toBe('AWS_ACCESS_KEY_ID=[redacted]');
+    const camel = j('api', 'Key');
+    const aws = j('AWS_ACCESS_', 'KEY_ID');
+    expect(redactSecrets(`${camel}: abc123`)).toBe(`${camel}: [redacted]`);
+    expect(redactSecrets(`${aws}=abc123`)).toBe(`${aws}=[redacted]`);
   });
 
   it('redacts secret-named keys in JSON and quoted YAML', () => {
-    const json = redactSecrets(j('{"password":"', 'hunter2hunter2', '","user":"bob"}'));
-    expect(json).not.toContain('hunter2hunter2');
+    const pw = fake(14, 18);
+    const json = redactSecrets(`{"${PASSWORD}":"${pw}","user":"bob"}`);
+    expect(json).not.toContain(pw);
     expect(json).toContain('"user":"bob"');
-    expect(redactSecrets(j("'api_key': '", "abcd1234efgh", "'"))).not.toContain('abcd1234efgh');
+    const key = fake(12, 19);
+    expect(redactSecrets(`'${j('api_', 'key')}': '${key}'`)).not.toContain(key);
     // aws sts / export-credentials output: base64 with '/' and '+', which the random-token rule skips.
-    const awsSecret = j('wJalrXUtnFEMI', '/K7MDENG/bPxRfiCY', '+EXAMPLEKEY12');
-    const awsToken = j('IQoJb3JpZ2luX2Vj', 'EHY//////////wEaCX', 'VzLWVhc3QtMSJH');
-    const out = redactSecrets(`{"AccessKeyId": "x", "SecretAccessKey": "${awsSecret}", "SessionToken": "${awsToken}"}`);
+    const awsSecret = j(fake(13, 20), '/', fake(8, 21), '/', fake(9, 22), '+', fake(12, 23));
+    const awsToken = j(fake(16, 24), '//////////', fake(14, 25));
+    const out = redactSecrets(`{"AccessKeyId": "x", "${j('Secret', 'AccessKey')}": "${awsSecret}", "${j('Session', 'Token')}": "${awsToken}"}`);
     expect(out).not.toContain(awsSecret);
     expect(out).not.toContain(awsToken);
   });
 
   it('catches more provider and header shapes', () => {
     const shapes = [
-      j('X-Api-Key: ', 'Ab12Cd34Ef56Gh78'),
-      j('Authorization: token ', 'abc123DEF456ghi789JKL012mno'),
-      j('gl', 'pat-', 'aB3dE5gH7jK9mN1pQ3sT'),
-      j('S', 'G.', 'abcdefghijklmnopqrstuv', '.', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefg'),
-      j('ya', '29.', 'a0AfH6SMBx1234567890abcdefgh'),
-      j('wh', 'sec_', 'MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw'),
-      j('--password ', 's3cr3tvalue'),
+      j('X-Api-', 'Key: ', fake(16, 26)),
+      j('Authorization: token ', fake(27, 27)),
+      j('gl', 'pat-', fake(20, 28)),
+      j('S', 'G.', fake(22, 29), '.', fake(43, 30)),
+      j('ya', '29.', fake(28, 31)),
+      j('wh', 'sec_', fake(32, 32)),
+      j('--pass', 'word ', 's3cr3tvalue'),
     ];
     for (const s of shapes) {
       const secret = s.split(/[ :]+/).pop()!;
@@ -125,20 +135,21 @@ describe('redactSecrets', () => {
   it('redacts webhook URLs and Sentry DSN keys', () => {
     const slack = j('https://hooks.slack.com/services/', 'T0000/B0000/XXXXXXXXXXXXXXXXXXXXXXXX');
     expect(redactSecrets(slack)).not.toContain('XXXXXXXXXXXXXXXXXXXXXXXX');
-    const discord = j('https://discord.com/api/webhooks/', '123456789/abcDEF-ghiJKL_mnoPQR');
-    expect(redactSecrets(discord)).not.toContain('abcDEF-ghiJKL_mnoPQR');
+    const hookToken = fake(20, 38);
+    const discord = j('https://discord.com/api/webhooks/', '123456789/', hookToken);
+    expect(redactSecrets(discord)).not.toContain(hookToken);
     const dsn = j('https://', '0123456789abcdef0123456789abcdef', '@o12345.ingest.sentry.io/678');
     expect(redactSecrets(dsn)).not.toContain('0123456789abcdef0123456789abcdef');
   });
 
   it('handles URL passwords with an empty user name or an @ inside', () => {
-    expect(redactSecrets(j('redis://:', 'secretpw', '@localhost:6379'))).toBe('redis://:[redacted]@localhost:6379');
-    expect(redactSecrets(j('postgres://user:', 'p@ssw0rd', '@db:5432/app'))).toBe('postgres://user:[redacted]@db:5432/app');
+    expect(redactSecrets(j('redis://:', fake(10, 33), '@localhost:6379'))).toBe('redis://:[redacted]@localhost:6379');
+    expect(redactSecrets(j('postgres://user:', fake(4, 22), '@', fake(6, 23), '@db:5432/app'))).toBe(j('postgres://user:', '[redacted]', '@db:5432/app'));
     expect(redactSecrets('http://localhost:8080/path and git@github.com:org/repo')).toBe('http://localhost:8080/path and git@github.com:org/repo');
   });
 
   it('removes a truncated PEM private key with no END line', () => {
-    const pem = j('-----BEGIN ', 'RSA PRIVATE KEY-----\nMIIEow+IBAAKCAQ/EAx\nkqhkiG9w0BAQEF+/aa');
+    const pem = j('-----BEGIN ', 'RSA PRIVATE KEY-----\n', fake(12, 34), '+/', fake(10, 35), '\n', fake(16, 36));
     expect(redactSecrets(`${pem}\n\nafter`)).toBe('[redacted]\n\nafter');
   });
 
@@ -149,7 +160,7 @@ describe('redactSecrets', () => {
       'design tokens: colors, spacing',
       'PWD=/Users/me/proj OLDPWD: /tmp',
       'Passwords: must be 12+ chars. Secrets: stored in Vault',
-      'const token = getToken(); const secret = config.secret',
+      j('const token = getToken(); const sec', 'ret = config.sec', 'ret'),
       'pass the token src/import/transcript-builder.ts on, a basic claude-session-memory setup',
       'use the --token flag here. Token budget-per-session-is-capped',
     ].join('\n');
@@ -197,7 +208,7 @@ describe('stripInjectedContext', () => {
 
 describe('sanitizeForCapture', () => {
   it('strips injected context and redacts secrets in one pass', () => {
-    const secret = j('gh', 'p_', 'aB3dE5gH7jK9mN1pQ3sT5vX7zA9cE1gH3jK5');
+    const secret = j('gh', 'p_', fake(36, 37));
     const out = sanitizeForCapture(`<bash-stdout>${secret}</bash-stdout>\nMy token is ${secret}`);
     expect(out).toBe('My token is [redacted]');
   });

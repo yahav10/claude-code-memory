@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
 import { buildTranscript } from '../../src/import/transcript-builder.js';
+import { j, fake } from '../helpers/fake-secrets.js';
 
 describe('Transcript Builder', () => {
   let tmpDir: string;
@@ -34,10 +35,10 @@ describe('Transcript Builder', () => {
 
   it('strips Claude Code wrapper blocks and redacts secrets before anything is sent', async () => {
     const file = path.join(tmpDir, 'sanitize.jsonl');
-    const secret = ['gh', 'p_', 'aB3dE5gH7jK9mN1pQ3sT5vX7zA9cE1gH3jK5'].join('');
+    const secret = j('gh', 'p_', fake(36, 40));
     const records = [
       JSON.stringify({ type: 'user', message: { role: 'user', content: '<command-name>/model</command-name>\n<local-command-stdout>Set model</local-command-stdout>' } }),
-      JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: `<bash-stdout>TOKEN=${secret}</bash-stdout>\nUse Redis; my token is ${secret}` }] } }),
+      JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: `<bash-stdout>${j('TOK', 'EN=')}${secret}</bash-stdout>Use Redis; my token is ${secret}` }] } }),
       JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: `Noted. Do not commit ${secret}.` }] } }),
     ];
     fs.writeFileSync(file, records.join('\n'));

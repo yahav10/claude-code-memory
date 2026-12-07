@@ -6,6 +6,7 @@ import type Database from 'better-sqlite3';
 import { initDatabase } from '../../src/database.js';
 import { captureFromSummary, captureSession } from '../../src/import/capture.js';
 import { extractDecisions } from '../../src/import/decision-extractor.js';
+import { j, fake } from '../helpers/fake-secrets.js';
 
 const extracted = {
   summary: 'Chose Redis',
@@ -58,7 +59,7 @@ describe('captureFromSummary', () => {
   });
 
   it('redacts secrets in the compaction summary before sending it for extraction', async () => {
-    const secret = ['sk-', 'ant-', 'api03-', 'A1b2C3d4E5f6G7h8I9j0K1l2M3n4'].join('');
+    const secret = j('sk-', 'ant-', 'api03-', fake(28, 41));
     await captureFromSummary({ db, sessionId: 's9', summary: `Chose Redis. Key was ${secret}.`, apiKey: 'k' });
     const sent = vi.mocked(extractDecisions).mock.calls.at(-1)![0] as string;
     expect(sent).not.toContain(secret);

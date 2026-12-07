@@ -6,6 +6,7 @@ import { createRequire } from 'module';
 import { runInit } from '../src/cli.js';
 import { initDatabase } from '../src/database.js';
 import { runDoctor, formatChecks, type Check } from '../src/doctor.js';
+import { j, fake } from './helpers/fake-secrets.js';
 
 const require = createRequire(import.meta.url);
 
@@ -60,7 +61,7 @@ describe('doctor', () => {
 
   it('reports the API key only as present or absent', async () => {
     runInit(root, { scope: 'project', force: false });
-    const secret = ['sk-', 'ant-', 'doctor-test-value-123456'].join('');
+    const secret = j('sk-', 'ant-', fake(24, 42));
     const db = initDatabase(path.join(root, '.claude', 'project-memory.db'));
     db.prepare("INSERT INTO settings (key, value) VALUES ('anthropic_api_key', ?)").run(secret);
     db.close();
