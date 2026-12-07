@@ -89,7 +89,7 @@
   <section id="privacy" class="privacy" aria-labelledby="priv-title">
     <div class="privacy-text">
       <h2 id="priv-title">What leaves your machine</h2>
-      <p>Decisions live in a local SQLite file, and nothing is hosted. Extraction is the one network call: the transcript goes to the Anthropic API with your own key, or nowhere if you set none.</p>
+      <p>Decisions live in a local SQLite file, and nothing is hosted. There is no telemetry. Extraction sends the transcript to the Anthropic API with your own key, or nowhere if you set none. The optional dashboard coach calls the same API, and semantic search downloads a 25 MB model once.</p>
       <p>Before that, credentials are replaced with <code>[redacted]</code> and the text Claude Code wraps around your messages is dropped. Lower-case keys with no provider prefix can slip through, because they look like commit SHAs.</p>
     </div>
     <div class="sample" aria-label="Examples of redacted and kept text">
