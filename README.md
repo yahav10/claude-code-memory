@@ -7,10 +7,10 @@
 [![npm version](https://img.shields.io/npm/v/claude-session-memory?color=blue&label=npm)](https://www.npmjs.com/package/claude-session-memory)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](https://opensource.org/licenses/MIT)
 [![Node.js](https://img.shields.io/badge/Node.js-%3E%3D18-brightgreen)](https://nodejs.org)
-[![100% Local](https://img.shields.io/badge/Privacy-100%25_Local-purple)](/)
-[![Zero Telemetry](https://img.shields.io/badge/Telemetry-Zero-orange)](/)
+[![Local-first](https://img.shields.io/badge/Privacy-Local--first-purple)](#-privacy)
+[![No Telemetry](https://img.shields.io/badge/Telemetry-None-orange)](#-privacy)
 
-*Save decisions. Auto-load context. Prove the ROI. 100% local.*
+*Save decisions. Auto-load context. Prove the ROI. Local-first, no telemetry.*
 
 [Website](https://claude-session-memory.vercel.app) · [npm](https://www.npmjs.com/package/claude-session-memory) · [Changelog](CHANGELOG.md)
 
@@ -109,7 +109,7 @@ An MCP server that gives Claude Code a **queryable SQLite database** of your pro
 | 💰 **Proven ROI** | Track token savings, time saved, and hit rate — with real numbers |
 | 🔁 **Never re-explain decisions** | Claude remembers what you decided and why, across every session |
 | 📋 **Session review** | Get prompted to save decisions before ending a session — nothing slips through |
-| 🔒 **100% local and private** | SQLite on your machine, zero network calls, zero telemetry |
+| 🔒 **Local-first, no telemetry** | Decisions live in SQLite on your machine. Network calls are limited to the Anthropic API with your own key and a one-time model download (see [Privacy](#-privacy)) |
 
 ## ⚡ Quick Start
 
@@ -374,8 +374,18 @@ claude-session-memory
 ├── Intelligence: Session continuity, context matching, ROI tracking
 ├── Dashboard:    Built-in web UI with analytics and AI coach
 ├── Dependencies: better-sqlite3, @modelcontextprotocol/sdk, commander
-└── Privacy:      100% local — zero network calls, zero telemetry
+└── Privacy:      local SQLite, no telemetry; Anthropic API only for extraction (your key)
 ```
+
+## 🔒 Privacy
+
+Decisions are stored in a SQLite file in your project (`.claude/project-memory.db`). Nothing is hosted and there is no telemetry. These are the only network calls:
+
+- **Decision extraction** sends a redacted transcript to the Anthropic API (Claude Haiku) with your own key, when a session ends or compacts. With no key set it is skipped.
+- **The web dashboard's analytics coach** (optional) sends aggregate session metrics to the same API.
+- **Semantic search** downloads a ~25MB embedding model once, on first use, then runs locally.
+
+Before extraction, the text Claude Code wraps around your messages (`!` command output, system reminders) is dropped, and API keys, tokens, passwords, private keys and connection-string passwords become `[redacted]`. Lower-case keys with no provider prefix can slip through, because they look like commit SHAs.
 
 ## 📋 Requirements
 
