@@ -203,3 +203,24 @@ describe('JSONL Parser', () => {
     expect(meta!.sessionId).toBe('sess-bad');
   });
 });
+
+describe('first prompt sanitizing', () => {
+  it('drops `!` command output wrappers even when the output contains "<", and keeps the real prompt', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ccm-jsonl-fp-'));
+    const file = path.join(dir, 's.jsonl');
+    const rec = (uuid: string, text: string) => JSON.stringify({
+      type: 'user', uuid, sessionId: 'sess-fp', timestamp: '2026-02-15T10:00:00.000Z', cwd: '/p',
+      message: { role: 'user', content: [{ type: 'text', text }] },
+    });
+    fs.writeFileSync(file, [
+      rec('u1', '<bash-input>docker images</bash-input><bash-stdout>REPOSITORY TAG\napp <none> 1234</bash-stdout><bash-stderr></bash-stderr>'),
+      rec('u2', 'Switch the cache to Redis'),
+    ].join('\n'));
+    try {
+      const meta = await parseSessionFile(file);
+      expect(meta?.firstPrompt).toBe('Switch the cache to Redis');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

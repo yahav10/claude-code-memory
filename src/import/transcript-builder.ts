@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import * as readline from 'readline';
+import { redactSecrets, sanitizeForCapture } from '../utils/redact.js';
 
 const DEFAULT_MAX_CHARS = 32000; // ~8K tokens at ~4 chars/token
 
@@ -27,14 +28,14 @@ export async function buildTranscript(filePath: string, maxChars: number = DEFAU
     // isMeta user records are content Claude Code injected (skill bodies, subagent reports,
     // command caveats), not what the user typed; they can fill the whole extraction budget.
     if (record.type === 'user' && !record.isMeta) {
-      const text = extractText(record.message?.content);
+      const text = sanitizeForCapture(extractText(record.message?.content));
       if (text) {
         const entry = `USER: ${text}\n`;
         parts.push(entry);
         totalChars += entry.length;
       }
     } else if (record.type === 'assistant') {
-      const text = extractText(record.message?.content);
+      const text = redactSecrets(extractText(record.message?.content));
       if (text) {
         const entry = `ASSISTANT: ${text}\n`;
         parts.push(entry);

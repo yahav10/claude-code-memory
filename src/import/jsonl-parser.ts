@@ -1,4 +1,5 @@
 import * as fs from 'fs';
+import { sanitizeForCapture } from '../utils/redact.js';
 import * as readline from 'readline';
 
 export interface SessionMetadata {
@@ -90,8 +91,9 @@ export async function parseSessionFile(filePath: string): Promise<SessionMetadat
           if (textBlock) rawText = textBlock.text;
         }
 
-        if (rawText) {
-          const cleaned = cleanPromptText(rawText);
+        if (rawText && (!firstPrompt || isSystemPrompt(firstPrompt))) {
+          // Strip injected wrappers before cleanPromptText, which drops tags but can keep their content.
+          const cleaned = cleanPromptText(sanitizeForCapture(rawText));
           if (cleaned) {
             const isSys = isSystemPrompt(rawText) || isSystemPrompt(cleaned);
             if (!firstPrompt) {

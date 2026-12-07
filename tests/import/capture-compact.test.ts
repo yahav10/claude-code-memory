@@ -5,6 +5,7 @@ import * as os from 'os';
 import type Database from 'better-sqlite3';
 import { initDatabase } from '../../src/database.js';
 import { captureFromSummary, captureSession } from '../../src/import/capture.js';
+import { extractDecisions } from '../../src/import/decision-extractor.js';
 
 const extracted = {
   summary: 'Chose Redis',
@@ -54,6 +55,14 @@ describe('captureFromSummary', () => {
     const again = await captureFromSummary({ db, sessionId: 's1', summary: 'second compaction, same decision', apiKey: 'k' });
     expect(again.decisionsExtracted).toBe(0);
     expect(decisionCount()).toBe(1);
+  });
+
+  it('redacts secrets in the compaction summary before sending it for extraction', async () => {
+    const secret = ['sk-', 'ant-', 'api03-', 'A1b2C3d4E5f6G7h8I9j0K1l2M3n4'].join('');
+    await captureFromSummary({ db, sessionId: 's9', summary: `Chose Redis. Key was ${secret}.`, apiKey: 'k' });
+    const sent = vi.mocked(extractDecisions).mock.calls.at(-1)![0] as string;
+    expect(sent).not.toContain(secret);
+    expect(sent).toContain('[redacted]');
   });
 
   it('does nothing without an API key or summary', async () => {

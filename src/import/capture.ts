@@ -1,6 +1,7 @@
 import type Database from 'better-sqlite3';
 import { parseSessionFile } from './jsonl-parser.js';
 import { buildTranscript } from './transcript-builder.js';
+import { redactSecrets } from '../utils/redact.js';
 import { extractDecisions, type ExtractionResult } from './decision-extractor.js';
 import { ensureEmbeddings } from '../utils/embeddings.js';
 import { findSimilarDecisions } from '../utils/jaccard.js';
@@ -129,7 +130,7 @@ export async function captureFromSummary(opts: {
     INSERT OR IGNORE INTO sessions (id, project_path, source) VALUES (?, ?, 'hook')
   `).run(sessionId, cwd ?? null);
 
-  const result = await extractDecisions(`ASSISTANT: ${summary}`, apiKey);
+  const result = await extractDecisions(`ASSISTANT: ${redactSecrets(summary)}`, apiKey);
   const decisionsExtracted = storeDecisions(db, sessionId, result, 'haiku-compact');
 
   db.prepare(`
