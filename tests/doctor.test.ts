@@ -44,6 +44,38 @@ describe('doctor', () => {
     expect(byName(checks, 'MCP server')?.status).toBe('ok');
   });
 
+  describe('global install', () => {
+    const stub = (dir: string, version: string) => {
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, 'claude-session-memory'), `#!/bin/sh\necho ${version}\n`, { mode: 0o755 });
+      return dir;
+    };
+
+    it('ignores the copy npx puts on PATH, which Claude Code hooks never see', async () => {
+      // `npx claude-session-memory doctor` prepends npx's cache and a project's node_modules/.bin.
+      const npxBin = stub(path.join(home, '.npm', '_npx', 'abc123', 'node_modules', '.bin'), '0.6.0');
+      const localBin = stub(path.join(root, 'node_modules', '.bin'), '0.6.0');
+      const check = byName(await runDoctor(root, { home, skipHookRun: true, version: '0.6.0', path: `${npxBin}:${localBin}:/usr/bin:/bin` }), 'Global install');
+      expect(check?.status).toBe('warn');
+      expect(check?.detail).toContain('not installed globally');
+    });
+
+    it('finds a real global install behind the npx copy', async () => {
+      const npxBin = stub(path.join(home, '.npm', '_npx', 'abc123', 'node_modules', '.bin'), '0.6.0');
+      const globalBin = stub(path.join(home, 'global', 'bin'), '0.6.0');
+      const check = byName(await runDoctor(root, { home, skipHookRun: true, version: '0.6.0', path: `${npxBin}:${globalBin}:/usr/bin:/bin` }), 'Global install');
+      expect(check?.status).toBe('ok');
+      expect(check?.detail).toContain(path.join(globalBin, 'claude-session-memory'));
+    });
+
+    it('warns when the global install is an older version', async () => {
+      const globalBin = stub(path.join(home, 'global', 'bin'), '0.5.1');
+      const check = byName(await runDoctor(root, { home, skipHookRun: true, version: '0.6.0', path: `${globalBin}:/usr/bin:/bin` }), 'Global install');
+      expect(check?.status).toBe('warn');
+      expect(check?.detail).toContain('0.5.1');
+    });
+  });
+
   it('fails when the project was never initialized', async () => {
     const checks = await runDoctor(root, { home, skipHookRun: true });
     expect(byName(checks, 'Project database')?.status).toBe('fail');

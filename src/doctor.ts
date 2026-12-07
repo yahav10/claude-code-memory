@@ -22,6 +22,8 @@ export interface DoctorOptions {
   skipHookRun?: boolean;
   /** Version of this package, compared with a global install. */
   version?: string;
+  /** PATH to search for a global install (defaults to process.env.PATH). */
+  path?: string;
 }
 
 const HOOK_RUN_TIMEOUT_MS = 30_000;
@@ -155,11 +157,27 @@ function checkHooks(settingsFiles: string[], promptRecall: boolean): { checks: C
   return { checks, found };
 }
 
-function checkGlobalInstall(version: string | undefined): Check {
+// Running doctor through npx (or an npm script) puts npx's cache and node_modules/.bin on PATH.
+// Claude Code runs hooks without them, so a copy found there is not what hooks will start.
+const TRANSIENT_BIN = /(?:^|\/)(?:_npx\/[^/]+\/)?node_modules\/\.bin\/?$/;
+
+/** The claude-session-memory a hook's `command -v` would find, skipping npx and project-local copies. */
+export function findGlobalBinary(searchPath: string): string | undefined {
+  for (const dir of searchPath.split(path.delimiter)) {
+    if (!dir || TRANSIENT_BIN.test(dir)) continue;
+    const bin = path.join(dir, 'claude-session-memory');
+    try {
+      fs.accessSync(bin, fs.constants.X_OK);
+      if (fs.statSync(bin).isFile()) return bin;
+    } catch { /* not here */ }
+  }
+  return undefined;
+}
+
+function checkGlobalInstall(version: string | undefined, searchPath: string): Check {
   const name = 'Global install';
   if (process.platform === 'win32') return { name, status: 'warn', detail: 'not checked on Windows' };
-  const which = spawnSync('sh', ['-c', 'command -v claude-session-memory'], { encoding: 'utf-8' });
-  const bin = which.status === 0 ? which.stdout.trim() : '';
+  const bin = findGlobalBinary(searchPath);
   if (!bin) {
     return {
       name,
@@ -298,7 +316,7 @@ export async function runDoctor(projectRoot: string, opts: DoctorOptions = {}): 
   const promptRecall = findHook(settingsFiles, 'UserPromptSubmit') !== undefined;
   const hooks = checkHooks(settingsFiles, promptRecall);
   checks.push(...hooks.checks);
-  checks.push(checkGlobalInstall(opts.version));
+  checks.push(checkGlobalInstall(opts.version, opts.path ?? process.env.PATH ?? ''));
   checks.push(checkMcp(projectRoot, home));
   checks.push(checkApiKey(db.apiKeyStored));
   if (!opts.skipHookRun) checks.push(...await checkHookRuns(hooks.found, db, projectRoot));
