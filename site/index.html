@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>claude-session-memory: your agent reads what you decided before it edits</title>
+<meta name="description" content="Saves decisions from your Claude Code sessions and shows the relevant ones to Claude Code and Codex before they edit a file. Local SQLite, MIT licensed.">
+<link rel="preload" href="fonts/schibsted-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="top">
+  <div class="top-inner">
+    <a class="brand" href="#top">claude-session-memory</a>
+    <nav aria-label="Primary">
+      <a href="#install">Install</a>
+      <a href="#privacy">Privacy</a>
+      <a href="https://github.com/yahav10/claude-code-memory">GitHub</a>
+      <a href="https://www.npmjs.com/package/claude-session-memory">npm</a>
+    </nav>
+  </div>
+</header>
+
+<main id="top">
+  <section class="hero">
+    <h1>Your agent reads what you decided before it edits.</h1>
+    <p class="lede">Saves decisions from your coding sessions and shows the relevant ones to Claude Code and Codex. Runs locally in SQLite.</p>
+    <div class="install" role="group" aria-label="Install command">
+      <code>npx claude-session-memory init</code>
+      <button type="button" class="copy" data-copy="npx claude-session-memory init">Copy</button>
+    </div>
+  </section>
+
+  <section class="demo" aria-labelledby="demo-title">
+    <h2 id="demo-title" class="sr">Demo</h2>
+    <div class="stage">
+      <div class="pane session">
+        <div class="pane-head">
+          <span>codex  ~/demo-project</span>
+          <button type="button" id="replay" class="ghost">Replay</button>
+        </div>
+        <pre id="term" aria-label="Terminal session showing decisions shown to the agent before an edit"></pre>
+      </div>
+      <aside class="pane ledger" aria-label="Decision ledger">
+        <div class="pane-head"><span>Decisions in this project</span></div>
+        <ul>
+          <li id="d1"><b>#1</b>All logging goes through the PELICAN-42 logger<small>Central log shipping</small></li>
+          <li id="d2"><b>#2</b>Functions in src/app.ts must return a Result object, never a bare number<small>Uniform error handling</small></li>
+        </ul>
+        <p class="ledger-note" id="ledger-note" aria-live="polite">Waiting for a session.</p>
+      </aside>
+    </div>
+    <p class="caption">Hook output and the agent's reply are from a real Codex 0.169 run on a demo project, shortened for display. The agent does not always follow a decision it is shown. It did here.</p>
+  </section>
+
+  <section class="flow" aria-labelledby="flow-title">
+    <h2 id="flow-title">How it works</h2>
+    <ol>
+      <li>When a session ends, a hook sends a redacted transcript to Claude Haiku, which pulls out the decisions.</li>
+      <li>Each decision is stored with its reasoning and the files it touches, in <code>.claude/project-memory.db</code>.</li>
+      <li>At the next session start, and before an edit to one of those files, a hook prints the relevant ones into the agent's context.</li>
+    </ol>
+    <p class="aside">Before this, memory only helped if the agent chose to look. In one real project it called <code>query_memory</code> twice in five months.</p>
+  </section>
+
+  <section class="works" aria-labelledby="works-title">
+    <h2 id="works-title">Works with</h2>
+    <table>
+      <thead><tr><th scope="col">Agent</th><th scope="col">Session start</th><th scope="col">Before an edit</th><th scope="col">Capture</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Claude Code</th><td>Yes</td><td>Yes</td><td>Yes</td></tr>
+        <tr><th scope="row">Codex</th><td>Yes</td><td>Yes, on <code>apply_patch</code></td><td>No</td></tr>
+        <tr><th scope="row">Cursor</th><td>Yes, not yet tested live</td><td>No hook for it</td><td>No</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="costs" aria-labelledby="costs-title">
+    <h2 id="costs-title">What it costs</h2>
+    <dl>
+      <div class="wide"><dt>0.1 s</dt><dd>added to each edit with a global install. About 0.4 s when hooks start through npx.</dd></div>
+      <div><dt>750</dt><dd>tokens at most at session start, and 375 for a single file.</dd></div>
+      <div><dt>Once</dt><dd>per session for each decision. It shows again after compaction or <code>/clear</code>.</dd></div>
+    </dl>
+  </section>
+
+  <section id="privacy" class="privacy" aria-labelledby="priv-title">
+    <div class="privacy-text">
+      <h2 id="priv-title">What leaves your machine</h2>
+      <p>Decisions live in a local SQLite file, and nothing is hosted. Extraction is the one network call: the transcript goes to the Anthropic API with your own key, or nowhere if you set none.</p>
+      <p>Before that, credentials are replaced with <code>[redacted]</code> and the text Claude Code wraps around your messages is dropped. Lower-case keys with no provider prefix can slip through, because they look like commit SHAs.</p>
+    </div>
+    <div class="sample" aria-label="Examples of redacted and kept text">
+      <p class="sample-title">Redacted</p>
+      <pre>Authorization: Bearer [redacted]
+postgres://admin:[redacted]@db:5432/app</pre>
+      <p class="sample-title">Kept</p>
+      <pre>src/utils/injection.ts
+commit 3e2b148
+max_tokens: 1024</pre>
+    </div>
+  </section>
+
+  <section id="install" class="setup" aria-labelledby="inst-title">
+    <h2 id="inst-title">Install</h2>
+    <p class="need">Needs Node 20 or newer.</p>
+    <ul class="cmds">
+      <li>
+        <div class="cmd"><code>npx claude-session-memory init</code><button type="button" class="copy" data-copy="npx claude-session-memory init">Copy</button></div>
+        <p>Sets up memory and the hooks in this project.</p>
+      </li>
+      <li>
+        <div class="cmd"><code>npm install -g claude-session-memory</code><button type="button" class="copy" data-copy="npm install -g claude-session-memory">Copy</button></div>
+        <p>Starts hooks in about 0.1 s instead of 0.4 s.</p>
+      </li>
+      <li>
+        <div class="cmd"><code>claude-session-memory doctor</code><button type="button" class="copy" data-copy="claude-session-memory doctor">Copy</button></div>
+        <p>Checks the setup and changes nothing. Exits 1 if something needs fixing.</p>
+      </li>
+      <li>
+        <div class="cmd"><code>claude-session-memory agent-hooks codex</code><button type="button" class="copy" data-copy="claude-session-memory agent-hooks codex">Copy</button></div>
+        <p>Adds recall to Codex. Trust the hooks with <code>/hooks</code> afterwards.</p>
+      </li>
+    </ul>
+  </section>
+</main>
+
+<footer>
+  <span>MIT licensed</span>
+  <a href="https://github.com/yahav10/claude-code-memory">Source</a>
+  <a href="https://www.npmjs.com/package/claude-session-memory">npm</a>
+  <a href="https://github.com/yahav10/claude-code-memory/blob/main/CHANGELOG.md">Changelog</a>
+</footer>
+
+<script src="demo.js"></script>
+</body>
+</html>

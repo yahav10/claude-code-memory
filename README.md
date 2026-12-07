@@ -12,6 +12,8 @@
 
 *Save decisions. Auto-load context. Prove the ROI. 100% local.*
 
+[Website](https://claude-session-memory.vercel.app) · [npm](https://www.npmjs.com/package/claude-session-memory) · [Changelog](CHANGELOG.md)
+
 </div>
 
 ---
