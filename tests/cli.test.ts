@@ -189,3 +189,23 @@ describe('CLI import', () => {
     db.close();
   });
 });
+
+describe('hook command', () => {
+  it('ignores flags and arguments it does not know, so a newer hook config never fails a session', async () => {
+    const { program } = await import('../src/cli.js');
+    const hook = program.commands.find(c => c.name() === 'hook')!;
+    // Throw instead of exiting the process on a commander error.
+    program.exitOverride();
+    hook.exitOverride();
+    const saved = { tty: process.stdin.isTTY, root: process.env.PROJECT_ROOT };
+    (process.stdin as any).isTTY = true; // no payload on stdin
+    process.env.PROJECT_ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'ccm-hookcli-')); // nothing to show
+    try {
+      await expect(program.parseAsync(['hook', 'SessionStart', '--bogus', 'extra'], { from: 'user' })).resolves.toBeDefined();
+    } finally {
+      (process.stdin as any).isTTY = saved.tty;
+      if (saved.root === undefined) delete process.env.PROJECT_ROOT;
+      else process.env.PROJECT_ROOT = saved.root;
+    }
+  });
+});

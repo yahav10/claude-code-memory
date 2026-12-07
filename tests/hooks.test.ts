@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
@@ -115,5 +115,22 @@ describe('failure handling', () => {
   it('never throws on a corrupt database', async () => {
     fs.writeFileSync(path.join(root, '.claude', 'project-memory.db'), 'not a database');
     await expect(runHook('SessionStart', { session_id: SESSION, cwd: root })).resolves.toBeNull();
+  });
+});
+
+describe('silent failures', () => {
+  it('prints nothing on a broken database, and reports why only with CLAUDE_SESSION_MEMORY_DEBUG=1', async () => {
+    fs.writeFileSync(path.join(root, '.claude', 'project-memory.db'), 'not a database');
+    const write = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    try {
+      expect(await runHook('SessionStart', { session_id: SESSION, cwd: root })).toBeNull();
+      expect(write).not.toHaveBeenCalled();
+      process.env.CLAUDE_SESSION_MEMORY_DEBUG = '1';
+      expect(await runHook('SessionStart', { session_id: SESSION, cwd: root })).toBeNull();
+      expect(String(write.mock.calls[0]?.[0])).toContain('claude-session-memory hook error');
+    } finally {
+      write.mockRestore();
+      delete process.env.CLAUDE_SESSION_MEMORY_DEBUG;
+    }
   });
 });

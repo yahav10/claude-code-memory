@@ -101,8 +101,12 @@ export function ensureSessionEndHook(settingsPath: string): void {
 // Runs on every file edit, so it must be fast. A global install starts in ~50ms; plain `npx -y`
 // checks the registry on every call (~1.1-1.6s). --prefer-offline reuses the npx cache (~0.4-0.7s)
 // and still downloads when nothing is cached. No absolute paths: project settings are committed.
-const hookCommand = (event: string) =>
-  `command -v claude-session-memory >/dev/null 2>&1 && exec claude-session-memory hook ${event} || exec npx --prefer-offline -y claude-session-memory hook ${event}`;
+// The agent is passed as an environment variable, not a flag: a global install older than the
+// hook would reject an unknown flag and fail every session, but ignores an unknown variable.
+const hookCommand = (event: string, env = '') => {
+  const pre = env ? `${env} ` : '';
+  return `command -v claude-session-memory >/dev/null 2>&1 && ${pre}exec claude-session-memory hook ${event} || ${pre}exec npx --prefer-offline -y claude-session-memory hook ${event}`;
+};
 
 /** Hooks that push decisions into Claude's context. UserPromptSubmit is opt-in (it runs on every prompt). */
 export function pushHookSpecs(opts: { promptRecall: boolean }): HookSpec[] {
@@ -120,6 +124,103 @@ export function pushHookSpecs(opts: { promptRecall: boolean }): HookSpec[] {
 
 export function installPushHooks(settingsPath: string, opts: { promptRecall: boolean }): void {
   for (const spec of pushHookSpecs(opts)) ensureHook(settingsPath, spec);
+}
+
+// --- Other agents (Codex, Cursor) ---
+// Session-start recall only, plus pre-edit recall for Codex, whose PreToolUse can add context.
+// Cursor's only hook that adds context is sessionStart (it has no pre-edit context hook).
+// Sessions in these agents are not captured: their transcripts are not Claude Code transcripts.
+
+export type AgentHost = 'codex' | 'cursor';
+
+export function agentHooksPath(host: AgentHost): string {
+  if (host === 'codex') return path.join(process.env.CODEX_HOME || path.join(homeDir(), '.codex'), 'hooks.json');
+  return path.join(homeDir(), '.cursor', 'hooks.json');
+}
+
+interface AgentHookEntry {
+  event: string; // the agent's own event name
+  ourEvent: string; // the `hook <event>` we run
+  matcher?: string;
+}
+
+const AGENT_HOOKS: Record<AgentHost, AgentHookEntry[]> = {
+  codex: [
+    { event: 'SessionStart', ourEvent: 'SessionStart' },
+    // apply_patch is Codex's edit tool; Codex also lets Edit|Write match it.
+    { event: 'PreToolUse', ourEvent: 'PreToolUse', matcher: 'apply_patch' },
+  ],
+  cursor: [{ event: 'sessionStart', ourEvent: 'SessionStart' }],
+};
+
+const isPlainObject = (v: unknown): v is Record<string, any> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+function readHooksFile(file: string): any {
+  if (!fs.existsSync(file)) return {};
+  const raw = fs.readFileSync(file, 'utf-8');
+  if (raw.trim() === '') return {};
+  let config: unknown;
+  try {
+    config = JSON.parse(raw);
+  } catch (error) {
+    throw new Error(`Could not parse ${file} (${(error as Error).message}). Fix the JSON and run again. That file was left unchanged.`);
+  }
+  // Anything but { hooks: { event: [...] } } is a shape we would lose data rewriting.
+  const unexpected = !isPlainObject(config)
+    || (config.hooks !== undefined && !isPlainObject(config.hooks))
+    || (isPlainObject(config.hooks) && Object.values(config.hooks).some(v => !Array.isArray(v)));
+  if (unexpected) {
+    throw new Error(`${file} is not in the expected { "hooks": { "<event>": [ ... ] } } shape. That file was left unchanged.`);
+  }
+  return config;
+}
+
+/**
+ * Add (or with `remove`, take out) our hooks in Codex's or Cursor's user hooks file, keeping every
+ * other hook. Idempotent. Returns the file written.
+ */
+export function installAgentHooks(host: AgentHost, opts: { remove?: boolean } = {}): string {
+  if (process.platform === 'win32') throw new Error('agent hooks use a POSIX shell command and are not supported on Windows yet');
+  const file = agentHooksPath(host);
+  if (opts.remove && !fs.existsSync(file)) return file;
+  const config = readHooksFile(file);
+  if (host === 'cursor' && config.version === undefined) config.version = 1;
+  if (!config.hooks || typeof config.hooks !== 'object') config.hooks = {};
+
+  for (const entry of AGENT_HOOKS[host]) {
+    const ours = new RegExp(`claude-session-memory\\S*\\s+hook\\s+${entry.ourEvent}\\b`);
+    const isOurs = (h: any) => typeof h?.command === 'string' && ours.test(h.command);
+    const list: any[] = Array.isArray(config.hooks[entry.event]) ? config.hooks[entry.event] : [];
+    // Codex reads Claude Code's output format, so only Cursor needs to be told who is calling.
+    const command = hookCommand(entry.ourEvent, host === 'cursor' ? 'CLAUDE_SESSION_MEMORY_HOST=cursor' : '');
+    let next: any[];
+    if (host === 'cursor') {
+      // Cursor: a flat list of { command, timeout } per event.
+      next = list.filter(h => !isOurs(h));
+      if (!opts.remove) next.push({ command, timeout: 15 });
+    } else {
+      // Codex: Claude Code's shape, matcher groups holding handlers.
+      next = list.flatMap(group => {
+        if (!Array.isArray(group?.hooks) || !group.hooks.some(isOurs)) return [group];
+        const rest = group.hooks.filter((h: any) => !isOurs(h));
+        return rest.length > 0 ? [{ ...group, hooks: rest }] : [];
+      });
+      if (!opts.remove) {
+        const group: any = { hooks: [{ type: 'command', command, timeout: 15, statusMessage: 'Loading project decisions' }] };
+        if (entry.matcher) group.matcher = entry.matcher;
+        next.push(group);
+      }
+    }
+    if (next.length > 0) config.hooks[entry.event] = next;
+    else delete config.hooks[entry.event];
+  }
+
+  // Write a temp file and rename it, so an interrupted run never leaves a half-written file.
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = `${file}.tmp-${process.pid}`;
+  fs.writeFileSync(tmp, JSON.stringify(config, null, 2) + '\n');
+  fs.renameSync(tmp, file);
+  return file;
 }
 
 /** Registers a user-scope MCP server. Injectable so tests don't touch the real Claude config. */
@@ -515,6 +616,38 @@ program
   });
 
 program
+  .command('agent-hooks <agent>')
+  .description('Recall decisions in Codex or Cursor too: installs their session-start hook (and Codex\'s pre-edit hook) in your user hooks file')
+  .option('--remove', 'Remove our hooks from that file instead')
+  .action((agent: string, opts) => {
+    try {
+      if (agent !== 'codex' && agent !== 'cursor') throw new Error('agent must be "codex" or "cursor"');
+      const file = installAgentHooks(agent, { remove: opts.remove });
+      const next = opts.remove
+        ? ''
+        : agent === 'codex'
+          ? ' Open Codex and run /hooks to review and trust them; Codex skips hooks until you do.'
+          : ' Restart Cursor to load them. Not yet tested in a live Cursor session: if no decisions appear at the start of a chat, tell us.';
+      process.stdout.write(`${opts.remove ? 'Removed our hooks from' : 'Installed hooks in'} ${file}.${next}\n` +
+        (opts.remove ? '' : 'Sessions in this agent are not captured; decisions still come from Claude Code sessions.\n'));
+    } catch (error) {
+      process.stderr.write(`Error: ${(error as Error).message}\n`);
+      process.exit(1);
+    }
+  });
+
+program
+  .command('doctor')
+  .description('Check that memory, hooks and the MCP server are set up and working (changes nothing)')
+  .option('--json', 'Print the checks as JSON')
+  .action(async (opts) => {
+    const { runDoctor, formatChecks } = await import('./doctor.js');
+    const checks = await runDoctor(process.env.PROJECT_ROOT || findProjectRoot(), { version: packageVersion() });
+    process.stdout.write(opts.json ? JSON.stringify(checks, null, 2) + '\n' : formatChecks(checks));
+    if (checks.some(c => c.status === 'fail')) process.exitCode = 1;
+  });
+
+program
   .command('web')
   .description('Start the web dashboard')
   .option('-p, --port <number>', 'Server port', '3847')
@@ -627,18 +760,28 @@ program
   .command('hook <event>')
   .description('Claude Code hook entry point: reads the hook payload on stdin, prints context for Claude (called by hooks, not by hand)')
   .option('--foreground', 'Run PostCompact extraction in this process instead of a detached worker')
+  .option('--host <agent>', 'Agent running the hook: claude (default), codex or cursor (or set CLAUDE_SESSION_MEMORY_HOST)')
+  // Hooks must never fail a session: an option this version does not know is ignored, not an error.
+  .allowUnknownOption()
+  .allowExcessArguments()
   .action(async (event: string, opts) => {
     // Hooks must never break or slow a session: any failure prints nothing and exits 0.
     try {
-      const { runHook, HOOK_EVENTS } = await import('./hooks.js');
+      const { runHook, HOOK_EVENTS, HOOK_HOSTS } = await import('./hooks.js');
       if (!(HOOK_EVENTS as string[]).includes(event)) return;
       const chunks: Buffer[] = [];
       if (!process.stdin.isTTY) for await (const chunk of process.stdin) chunks.push(chunk as Buffer);
       const raw = Buffer.concat(chunks).toString('utf-8').trim();
       const payload = raw ? JSON.parse(raw) : {};
-      const out = await runHook(event as any, payload, { foreground: opts.foreground });
+      const wanted = opts.host ?? process.env.CLAUDE_SESSION_MEMORY_HOST;
+      const host = (HOOK_HOSTS as string[]).includes(wanted) ? wanted : 'claude';
+      const out = await runHook(event as any, payload, { foreground: opts.foreground, host });
       if (out) process.stdout.write(out + '\n');
-    } catch { /* silent by design */ }
+    } catch (error) {
+      // Silent by design; `doctor` sets CLAUDE_SESSION_MEMORY_DEBUG=1 to see why.
+      const { reportHookError } = await import('./hooks.js');
+      reportHookError(error);
+    }
   });
 
 program
@@ -749,6 +892,8 @@ program
   });
 
 // Only parse when run as CLI entry point (not when imported in tests)
+export { program };
+
 const isMainModule = process.argv[1] && (
   process.argv[1].endsWith('/cli.js') ||
   process.argv[1].endsWith('/claude-session-memory')

@@ -30,17 +30,50 @@ export interface HookPayload {
   cwd?: string;
   source?: string;
   tool_name?: string;
-  tool_input?: { file_path?: string; notebook_path?: string };
+  // Codex sends apply_patch edits as { command: "<patch text>" }.
+  tool_input?: { file_path?: string; notebook_path?: string; command?: string };
   prompt?: string;
   compact_summary?: string;
+  // Cursor: the conversation id and the open workspace folders.
+  conversation_id?: string;
+  workspace_roots?: string[];
 }
 
-// Tools that modify a file; reading shouldn't trigger a push.
-const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
+/**
+ * Which agent ran the hook. Codex reads the same JSON as Claude Code; Cursor reads a flat
+ * `additional_context` field and names the session and project differently.
+ */
+export type HookHost = 'claude' | 'codex' | 'cursor';
+export const HOOK_HOSTS: HookHost[] = ['claude', 'codex', 'cursor'];
+
+// Tools that modify a file; reading shouldn't trigger a push. apply_patch is Codex's edit tool.
+const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'apply_patch']);
 const PROMPT_RECALL_TIMEOUT_MS = 10_000;
 
-function additionalContext(event: HookEvent, text: string): string {
+function additionalContext(event: HookEvent, text: string, host: HookHost): string {
+  if (host === 'cursor') return JSON.stringify({ additional_context: text });
   return JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: text } });
+}
+
+/** Map another agent's payload onto the fields runHook reads. */
+export function normalizePayload(payload: HookPayload, host: HookHost): HookPayload {
+  if (host !== 'cursor') return payload;
+  return {
+    ...payload,
+    session_id: payload.conversation_id || payload.session_id,
+    // Cursor runs hooks from its own directory; the project is the first workspace folder.
+    cwd: payload.workspace_roots?.[0] || payload.cwd,
+  };
+}
+
+/** Files an edit touches: file_path for Claude Code, the patch headers for Codex apply_patch. */
+export function editedFiles(payload: HookPayload): string[] {
+  const direct = payload.tool_input?.file_path || payload.tool_input?.notebook_path;
+  if (direct) return [direct];
+  const patch = payload.tool_input?.command;
+  if (typeof patch !== 'string') return [];
+  const files = [...patch.matchAll(/^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+?)\s*$/gm)].map(m => m[1]);
+  return [...new Set(files)];
 }
 
 function openProjectDb(payload: HookPayload): { db: Database.Database; root: string } | null {
@@ -66,8 +99,14 @@ function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T
   });
 }
 
-export async function runHook(event: HookEvent, payload: HookPayload, opts: { foreground?: boolean } = {}): Promise<string | null> {
+export async function runHook(
+  event: HookEvent,
+  rawPayload: HookPayload,
+  opts: { foreground?: boolean; host?: HookHost } = {},
+): Promise<string | null> {
   try {
+    const host = opts.host ?? 'claude';
+    const payload = normalizePayload(rawPayload, host);
     const project = openProjectDb(payload);
     if (!project) return null;
     const { db, root } = project;
@@ -86,19 +125,21 @@ export async function runHook(event: HookEvent, payload: HookPayload, opts: { fo
           const block = renderBlock('Project memory: decisions already made for this project. Honor them:', candidates, SESSION_START_BUDGET);
           if (!block) return null;
           recordInjection(db, sessionId, 'SessionStart', block.shown);
-          return additionalContext(event, block.text);
+          return additionalContext(event, block.text, host);
         }
 
         case 'PreToolUse': {
           if (!payload.tool_name || !EDIT_TOOLS.has(payload.tool_name)) return null;
-          const file = payload.tool_input?.file_path || payload.tool_input?.notebook_path;
-          if (!file) return null;
-          const candidates = filterUnseen(db, sessionId, 'PreToolUse', selectForFile(db, file, root));
-          const rel = path.relative(root, path.isAbsolute(file) ? file : path.join(root, file));
+          const files = editedFiles(payload);
+          if (files.length === 0) return null;
+          const seen = new Set<number>();
+          const matched = files.flatMap(f => selectForFile(db, f, root)).filter(d => !seen.has(d.id) && seen.add(d.id));
+          const candidates = filterUnseen(db, sessionId, 'PreToolUse', matched);
+          const rel = files.map(f => path.relative(root, path.isAbsolute(f) ? f : path.join(root, f))).join(', ');
           const block = renderBlock(`Decisions recorded for ${rel}. Respect them in this edit:`, candidates, FILE_BUDGET);
           if (!block) return null;
           recordInjection(db, sessionId, 'PreToolUse', block.shown);
-          return additionalContext(event, block.text);
+          return additionalContext(event, block.text, host);
         }
 
         case 'UserPromptSubmit': {
@@ -108,7 +149,7 @@ export async function runHook(event: HookEvent, payload: HookPayload, opts: { fo
           const block = renderBlock('Project memory: decisions related to this request:', candidates, PROMPT_BUDGET);
           if (!block) return null;
           recordInjection(db, sessionId, 'UserPromptSubmit', block.shown);
-          return additionalContext(event, block.text);
+          return additionalContext(event, block.text, host);
         }
 
         case 'PreCompact':
@@ -132,9 +173,16 @@ export async function runHook(event: HookEvent, payload: HookPayload, opts: { fo
     } finally {
       db.close();
     }
-  } catch {
+  } catch (error) {
+    reportHookError(error);
     return null;
   }
+}
+
+/** Hooks fail silently; with CLAUDE_SESSION_MEMORY_DEBUG=1 (set by `doctor`) the error goes to stderr. */
+export function reportHookError(error: unknown): void {
+  if (process.env.CLAUDE_SESSION_MEMORY_DEBUG !== '1') return;
+  process.stderr.write(`claude-session-memory hook error: ${(error as Error)?.message ?? String(error)}\n`);
 }
 
 function spawnDetachedHook(event: HookEvent, payload: HookPayload): void {
