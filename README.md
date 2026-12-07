@@ -149,6 +149,7 @@ Every session is smarter than the last:
 - **Idempotent** — sessions already captured are skipped, so nothing is double-saved.
 - **Never slows Claude Code down** — the hook hands the session to a background worker and returns immediately, so extraction isn't cut off by Claude Code's SessionEnd time limit.
 - **No key? No problem** — without an Anthropic API key it stores session metadata only (no extraction), and you can still save decisions explicitly via `save_decision`.
+- **Secrets stay home** — before anything is sent for extraction or stored, the text Claude Code wraps around your messages (`!` command output, slash-command echoes, system reminders) is dropped, and API keys, tokens, passwords, private keys and connection-string passwords are replaced with `[redacted]`. File paths, commit SHAs and branch names are kept.
 - **Pick the model** — extraction uses Claude Haiku by default; set `CLAUDE_SESSION_MEMORY_MODEL` to override.
 - The 5-minute auto-import in the web dashboard still works too; the hook just makes capture immediate.
 - **Upgrading from ≤0.4.0?** Re-run `npx claude-session-memory init --force` once to install the fixed hook (and, for `--scope global`, to register the server where Claude Code actually reads it).
@@ -168,6 +169,27 @@ Memory only helps if Claude sees it. `init` installs hooks that **push** the rig
 - **Shown once** — a decision appears once per session, and again after compaction or `/clear` when the model has lost it.
 - **Measured** — `get_stats` reports how many decisions were injected and the tokens spent, so you can judge the cost.
 - **Switch off** — `init --no-push-hooks`, or delete the `SessionStart` / `PreToolUse` entries from `.claude/settings.json`.
+
+### Codex and Cursor
+
+The same decisions can follow you into other agents. `agent-hooks` adds recall hooks to that agent's user hooks file and leaves your other hooks alone:
+
+```bash
+npx claude-session-memory agent-hooks codex    # ~/.codex/hooks.json (or $CODEX_HOME), then run /hooks in Codex to trust them
+npx claude-session-memory agent-hooks cursor   # ~/.cursor/hooks.json, then restart Cursor
+npx claude-session-memory agent-hooks codex --remove
+```
+
+| Agent | Session start | Before an edit |
+|-------|---------------|----------------|
+| Codex | ✅ | ✅ (`apply_patch`, for each file in the patch) |
+| Cursor | ✅ *(not yet tested in a live Cursor session)* | — Cursor has no hook that adds context before an edit |
+
+Recall only: sessions in these agents are not captured, so decisions still come from your Claude Code sessions. The project is found from the agent's working folder, so it must have been set up with `init`.
+
+### Health check
+
+`npx claude-session-memory doctor` checks the setup and changes nothing: Node version, the SQLite driver, the project database, whether every hook is installed in its current form, whether hooks start fast (global install or `npx`), the MCP registration and the API key (reported as present or absent only). It then runs the installed `SessionStart` and `PreToolUse` hooks the way Claude Code would, against a temporary copy of the database, and reports what they showed and how long they took. It exits with status 1 when something needs fixing; `--json` prints the checks as JSON.
 
 ## 🔎 Semantic Search
 
@@ -255,6 +277,8 @@ Memory only helps if Claude sees it. `init` installs hooks that **push** the rig
 | `npx claude-session-memory sync-claudemd` | 📝 Sync active decisions into CLAUDE.md |
 | `npx claude-session-memory reindex` | 🔎 Build semantic-search embeddings for existing decisions |
 | `npx claude-session-memory stats` | 📊 Show memory statistics |
+| `npx claude-session-memory doctor` | 🩺 Check that memory, hooks and the MCP server work (changes nothing) |
+| `npx claude-session-memory agent-hooks <codex\|cursor>` | 🤝 Recall decisions in Codex or Cursor too |
 
 ### Workspace Setup
 

@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0] - 2026-12-07
+
+### Added
+- **`doctor` command.** Checks the setup without changing anything: Node version, the SQLite driver, the project database, every hook (and whether it is in the current, fast command form), global install versus `npx`, the MCP registration and the API key (present or absent only). It then runs the installed `SessionStart` and `PreToolUse` hooks against a temporary copy of the database, so nothing is recorded, and reports what they showed and how long they took. Hooks still fail silently in a session, but print the error when `CLAUDE_SESSION_MEMORY_DEBUG=1` is set, which `doctor` does, so a broken install shows up as a failure rather than "nothing to show". Exits 1 when something needs fixing; `--json` for scripts.
+- **Codex and Cursor recall.** `agent-hooks codex` installs Codex's `SessionStart` hook and a `PreToolUse` hook on `apply_patch` that shows the decisions for every file in the patch. Both were checked in live Codex 0.169 runs, where the model followed a pre-edit decision. `agent-hooks cursor` installs Cursor's `sessionStart` hook (flat `additional_context`, project from `workspace_roots`); it follows Cursor's documented contract but has not been run in a live Cursor session. Cursor has no hook that adds context before an edit. Sessions in these agents are not captured. `--remove` takes our hooks out again, and a hooks file that is not valid JSON is left unchanged.
+- Hooks format their output for the agent named in `CLAUDE_SESSION_MEMORY_HOST` (or `--host`). The installed commands use the variable, not a flag, so an older global install ignores it instead of failing every session. The `hook` command now ignores options it does not know, for the same reason.
+
+### Security
+- **Secrets are redacted before capture.** Text from transcripts, compaction summaries and the first prompt now goes through one sanitizer before it is sent to the extraction model or stored. It drops what Claude Code wraps around user messages (`!` command output, slash-command echoes, system reminders, task notifications) and replaces credential shapes with `[redacted]`: provider keys (Anthropic, OpenAI, GitHub, GitLab, Slack, AWS, Google, Stripe, SendGrid, npm), JWTs, Bearer/Basic/token headers, PEM private keys (also when cut off before the END line), passwords in connection strings, Slack and Discord webhook URLs, Sentry DSN keys, `--password` style flags, secret-named assignments including quoted JSON and YAML keys (`API_KEY=…`, `"password": "…"`, `"SecretAccessKey": "…"`, `X-Api-Key: …`) and long random tokens. Paths, commit SHAs, UUIDs, branch names, content-hashed bundle names, token counts (`max_tokens: 1024`), `PWD=` paths and code (`token = getToken()`) are kept. Lower-case-only keys with no provider prefix are not caught, because they look like commit SHAs. On four real transcripts (1.2 MB) it made no false redactions, and every pattern stays linear on long input.
+
 ## [0.5.1] - 2026-11-23
 
 ### Changed
