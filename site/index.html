@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>claude-session-memory: your agent reads what you decided before it edits</title>
+<title>claude-session-memory: stop your agent undoing decisions you already made</title>
 <meta name="description" content="Saves decisions from your Claude Code sessions and shows the relevant ones to Claude Code and Codex before they edit a file. Local SQLite, MIT licensed.">
 <link rel="preload" href="fonts/schibsted-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
@@ -25,8 +25,8 @@
 
 <main id="top">
   <section class="hero">
-    <h1>Your agent reads what you decided before it edits.</h1>
-    <p class="lede">Saves decisions from your coding sessions and shows the relevant ones to Claude Code and Codex. Runs locally in SQLite.</p>
+    <h1>Your agent undoes what you settled two sessions ago.</h1>
+    <p class="lede">It never saw the decision. This shows Claude Code and Codex the relevant ones just before they edit a file. Runs locally in SQLite.</p>
     <div class="install" role="group" aria-label="Install command">
       <code>npx claude-session-memory init</code>
       <button type="button" class="copy" data-copy="npx claude-session-memory init">Copy</button>
@@ -35,6 +35,7 @@
 
   <section class="demo" aria-labelledby="demo-title">
     <h2 id="demo-title" class="sr">Demo</h2>
+    <p class="demo-lead">The request below would break a decision recorded earlier. Watch what the agent is shown before it edits.</p>
     <div class="stage">
       <div class="pane session">
         <div class="pane-head">

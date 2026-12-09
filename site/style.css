@@ -126,6 +126,7 @@ h1 { font: 800 clamp(2.1rem, 4.6vw, 3.4rem)/1.06 var(--sans); letter-spacing: -0
 .ledger li.on b { color: var(--decision); }
 .ledger-note { margin: 0; padding: 0.9rem 1.1rem; font: 400 0.82rem var(--mono); color: var(--muted); min-height: 3.4rem; }
 
+.demo-lead { color: var(--muted); margin: 0 0 1rem; max-width: 40rem; }
 .caption { color: var(--muted); font-size: 0.9rem; margin: 0.9rem 0 0; max-width: 46rem; }
 
 main section:not(.hero):not(.demo) { padding: 3rem 0; border-top: 1px solid var(--rule); }
