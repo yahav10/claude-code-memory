@@ -164,6 +164,76 @@ describe('CLI import', () => {
     db.close();
   });
 
+  it('maps superseded_by to the new local ids, not the ids from the exporting machine', () => {
+    // This machine already has a decision, so imported ids shift by one.
+    const pre = initDatabase(path.join(tmpDir, '.claude', 'project-memory.db'));
+    pre.prepare("INSERT INTO decisions (title, decision, rationale) VALUES ('Local', 'Local only', 'x')").run();
+    pre.close();
+
+    const exportData = {
+      version: '1.0',
+      decisions: [
+        { id: 1, title: 'Use npm', decision: 'npm', rationale: 'default', created_at: '2026-01-01 00:00:00', status: 'superseded', superseded_by: 2 },
+        { id: 2, title: 'Use pnpm', decision: 'pnpm', rationale: 'faster', created_at: '2026-01-02 00:00:00', status: 'active' },
+        { id: 3, title: 'Old idea', decision: 'gone', rationale: 'x', created_at: '2026-01-03 00:00:00', status: 'superseded', superseded_by: 99 },
+      ],
+      sessions: [],
+    };
+    const importPath = path.join(tmpDir, 'import.json');
+    fs.writeFileSync(importPath, JSON.stringify(exportData));
+
+    runImport(tmpDir, importPath);
+
+    const db = initDatabase(path.join(tmpDir, '.claude', 'project-memory.db'));
+    const byTitle = (t: string) => db.prepare('SELECT id, superseded_by FROM decisions WHERE title = ?').get(t) as { id: number; superseded_by: number | null };
+    expect(byTitle('Use npm').superseded_by).toBe(byTitle('Use pnpm').id);
+    // A target that is not in the export cannot be resolved, so it must not point at a random local row.
+    expect(byTitle('Old idea').superseded_by).toBeNull();
+    db.close();
+  });
+
+  it('maps superseded_by to an existing row when the target was skipped as a duplicate', () => {
+    const decisions = [
+      { id: 5, title: 'Use pnpm', decision: 'pnpm', rationale: 'faster', created_at: '2026-01-02 00:00:00', status: 'active' },
+    ];
+    const first = path.join(tmpDir, 'first.json');
+    fs.writeFileSync(first, JSON.stringify({ version: '1.0', decisions, sessions: [] }));
+    runImport(tmpDir, first);
+
+    const second = path.join(tmpDir, 'second.json');
+    fs.writeFileSync(second, JSON.stringify({
+      version: '1.0',
+      decisions: [
+        ...decisions,
+        { id: 4, title: 'Use npm', decision: 'npm', rationale: 'default', created_at: '2026-01-01 00:00:00', status: 'superseded', superseded_by: 5 },
+      ],
+      sessions: [],
+    }));
+    runImport(tmpDir, second);
+
+    const db = initDatabase(path.join(tmpDir, '.claude', 'project-memory.db'));
+    const pnpm = db.prepare("SELECT id FROM decisions WHERE title = 'Use pnpm'").get() as { id: number };
+    const npm = db.prepare("SELECT superseded_by FROM decisions WHERE title = 'Use npm'").get() as { superseded_by: number | null };
+    expect(npm.superseded_by).toBe(pnpm.id);
+    db.close();
+  });
+
+  it('imports a decision whose session is not in the export', () => {
+    const importPath = path.join(tmpDir, 'import.json');
+    fs.writeFileSync(importPath, JSON.stringify({
+      version: '1.0',
+      decisions: [{ id: 1, title: 'Use pnpm', decision: 'pnpm', rationale: 'faster', created_at: '2026-01-02 00:00:00', session_id: 'ghost-session' }],
+      sessions: [],
+    }));
+
+    runImport(tmpDir, importPath);
+
+    const db = initDatabase(path.join(tmpDir, '.claude', 'project-memory.db'));
+    const row = db.prepare("SELECT session_id FROM decisions WHERE title = 'Use pnpm'").get() as { session_id: string | null };
+    expect(row.session_id).toBeNull();
+    db.close();
+  });
+
   it('skips duplicates on re-import', () => {
     const exportData = {
       version: '1.0',

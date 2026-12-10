@@ -465,28 +465,48 @@ export function runImport(projectRoot: string, filePath: string): void {
     'INSERT OR IGNORE INTO decision_files (decision_id, file_path) VALUES (?, ?)'
   );
 
-  for (const d of data.decisions) {
-    const existing = findDuplicate.get(d.title, d.decision, d.created_at);
-    if (existing) {
-      skipped++;
-      continue;
-    }
+  const sessionExists = db.prepare('SELECT 1 FROM sessions WHERE id = ?');
+  const setSupersededBy = db.prepare('UPDATE decisions SET superseded_by = ? WHERE id = ?');
 
-    const result = insertDecision.run(
-      d.title, d.context, d.decision, d.rationale, d.alternatives,
-      d.consequences, d.status || 'active', d.superseded_by,
-      d.created_at, d.created_by, d.session_id, d.tags,
-    );
+  // Ids in the file belong to the exporting machine. Map each one to this machine's row (new or
+  // duplicate), then resolve superseded_by in a second pass, once every target has a local id.
+  const localId = new Map<number, number>();
+  const pendingSupersede: Array<{ row: number; target: number }> = [];
 
-    // Import file links
-    if (d.files && typeof d.files === 'string') {
-      for (const fp of d.files.split(';')) {
-        if (fp.trim()) insertFile.run(result.lastInsertRowid, fp.trim());
+  db.transaction(() => {
+    for (const d of data.decisions) {
+      const existing = findDuplicate.get(d.title, d.decision, d.created_at) as { id: number } | undefined;
+      if (existing) {
+        if (d.id != null) localId.set(d.id, existing.id);
+        skipped++;
+        continue;
       }
+
+      const sessionId = d.session_id && sessionExists.get(d.session_id) ? d.session_id : null;
+      const result = insertDecision.run(
+        d.title, d.context, d.decision, d.rationale, d.alternatives,
+        d.consequences, d.status || 'active', null,
+        d.created_at, d.created_by, sessionId, d.tags,
+      );
+      const row = Number(result.lastInsertRowid);
+      if (d.id != null) localId.set(d.id, row);
+      if (d.superseded_by != null) pendingSupersede.push({ row, target: d.superseded_by });
+
+      // Import file links
+      if (d.files && typeof d.files === 'string') {
+        for (const fp of d.files.split(';')) {
+          if (fp.trim()) insertFile.run(row, fp.trim());
+        }
+      }
+
+      imported++;
     }
 
-    imported++;
-  }
+    // A target missing from the export stays NULL rather than pointing at an unrelated local row.
+    for (const { row, target } of pendingSupersede) {
+      setSupersededBy.run(localId.get(target) ?? null, row);
+    }
+  })();
 
   db.close();
   console.log(`Imported ${imported} decisions, skipped ${skipped} duplicates.`);
