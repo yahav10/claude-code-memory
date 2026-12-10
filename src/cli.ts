@@ -336,11 +336,14 @@ export function runInit(projectRoot: string, options: InitOptions): void {
   const instructionsPath = path.join(claudeDir, 'memory-instructions.md');
   fs.copyFileSync(templatePath, instructionsPath);
 
-  // 5b. /decide slash command. Never overwrite: the user may have edited it.
+  // 5b. /decide slash command. Never overwrite: the user may have edited it. Under global scope
+  // every project's server loads in every session, so the command names this project's server.
   const decideCommandPath = path.join(claudeDir, 'commands', 'decide.md');
   if (!fs.existsSync(decideCommandPath)) {
+    const serverName = options.scope === 'project' ? 'project-memory' : `project-memory-${path.basename(projectRoot)}`;
+    const template = fs.readFileSync(path.join(__dirname, '..', 'templates', 'commands', 'decide.md'), 'utf-8');
     fs.mkdirSync(path.dirname(decideCommandPath), { recursive: true });
-    fs.copyFileSync(path.join(__dirname, '..', 'templates', 'commands', 'decide.md'), decideCommandPath);
+    fs.writeFileSync(decideCommandPath, template.replaceAll('{{MCP_SERVER}}', serverName));
   }
 
   // 6. Update CLAUDE.md
@@ -397,7 +400,7 @@ export function runExport(projectRoot: string, format: string, outputPath?: stri
       for (const d of filtered) {
         md += `### ${d.title}\n`;
         md += `**Decision**: ${d.decision}\n`;
-        md += `**Rationale**: ${d.rationale}\n`;
+        if (d.rationale?.trim()) md += `**Rationale**: ${d.rationale}\n`;
         if (d.alternatives) md += `**Alternatives**: ${d.alternatives}\n`;
         if (d.consequences) md += `**Consequences**: ${d.consequences}\n`;
         if (d.files) md += `**Files**: ${d.files}\n`;
@@ -659,7 +662,8 @@ program
         text: words.join(' '),
         why: opts.why,
         title: opts.title,
-        files: splitList(opts.files),
+        // Relative paths mean relative to where the user typed the command, not the project root.
+        files: splitList(opts.files).map(f => path.resolve(f)),
         tags: splitList(opts.tags),
       });
       const lines = [`Saved #${result.id}: ${result.title}`];

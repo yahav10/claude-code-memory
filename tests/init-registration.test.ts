@@ -121,6 +121,13 @@ describe('init --scope global', () => {
     expect(readJson(settingsPath).mcpServers).toEqual({ unrelated: { command: 'x' } });
   });
 
+  it('writes the per-project server name into /decide, so it saves to this project', () => {
+    runInit(projectRoot, { scope: 'global', force: false, registerUserMcp: () => {} });
+    const content = fs.readFileSync(path.join(projectRoot, '.claude', 'commands', 'decide.md'), 'utf-8');
+    expect(content).toContain(`\`project-memory-${path.basename(projectRoot)}\` MCP server`);
+    expect(content).not.toContain('{{');
+  });
+
   it('fails with a copy-pasteable manual command when registration fails', () => {
     expect(() => runInit(projectRoot, {
       scope: 'global',
@@ -261,6 +268,8 @@ describe('/decide slash command', () => {
     expect(content).toContain('argument-hint:');
     expect(content).toContain('save_decision');
     expect(content).toContain('$ARGUMENTS');
+    expect(content).toContain('`project-memory` MCP server');
+    expect(content).not.toContain('{{');
   });
 
   it('init keeps a /decide command the user edited', () => {

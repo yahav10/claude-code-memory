@@ -8,15 +8,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- **`decide` command.** `claude-session-memory decide "<text>" [--why] [--files] [--tags] [--title]` records a decision without a transcript or an API key. The title defaults to the first sentence. Files are stored project-relative, so the pre-edit hook finds them.
-- **`/decide` slash command.** `init` installs `.claude/commands/decide.md`, which has Claude save the decision through the `save_decision` tool with the reason and files from the conversation. An existing file is never overwritten.
+- **`decide` command.** `claude-session-memory decide "<text>" [--why] [--files] [--tags] [--title]` records a decision without a transcript or an API key. The title defaults to the first sentence. `--files` paths are relative to the directory you run it in, and are stored project-relative so the pre-edit hook finds them.
+- **`/decide` slash command.** `init` installs `.claude/commands/decide.md`, which has Claude save the decision through the `save_decision` tool with the reason and files from the conversation. With `--scope global` it names this project's own server (`project-memory-<folder>`), so the decision is saved to the right project. An existing file is never overwritten. Existing projects get the command by re-running `init --force`.
 
 ### Fixed
 - `import` copied `superseded_by` as the exporting machine's id. The import failed with a foreign-key error when that id did not exist locally, and pointed at an unrelated decision when it did. Ids are now mapped to this machine's rows, and an unresolvable target is left empty. A `session_id` missing from the export no longer fails the import.
-- Injected decisions without a rationale no longer end in an empty `(why: )`.
+- Decisions without a rationale no longer show an empty `(why: )` in injected context, or an empty Rationale line in `get_decisions` and the Markdown export.
 
 ### Security
-- The `save_decision` MCP tool stored text as given. Every save path now redacts credentials in the title, decision, rationale, context, consequences and alternatives. Before this, a pasted key could reach a committed CLAUDE.md through `sync-claudemd`.
+- The `save_decision` MCP tool stored text as given. It now redacts credentials in the title, decision, rationale, context, consequences and alternatives, and so do `/decide` and `decide`, which use it. Before this, a pasted key could reach a committed CLAUDE.md through `sync-claudemd`. Automatic capture already redacted its input. `import` stores your own export file as it is.
 
 ## [0.6.1] - 2026-12-07
 

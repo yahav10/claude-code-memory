@@ -82,4 +82,9 @@ describe('formatting', () => {
   it('shows the semantic score when present', () => {
     expect(formatIndexLine({ id: 1, title: 't', decision: 'd', semantic_score: 0.4321 })).toContain('[match 0.43]');
   });
+
+  it('leaves out the rationale line when a decision has none', () => {
+    const text = formatFullDecision({ id: 9, title: 'T', decision: 'D', rationale: '', status: 'active' });
+    expect(text).not.toContain('Rationale');
+  });
 });

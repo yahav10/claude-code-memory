@@ -5,7 +5,7 @@ argument-hint: <what was decided>
 
 Record this decision in project memory: $ARGUMENTS
 
-Call the `save_decision` tool from the project-memory MCP server with:
+Call the `save_decision` tool from the `{{MCP_SERVER}}` MCP server with:
 
 - `decision`: the decision above, in one or two plain sentences.
 - `title`: a short title, at most eight words.

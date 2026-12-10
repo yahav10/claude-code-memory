@@ -36,7 +36,7 @@ export function formatFullDecision(r: Record<string, any>): string {
   let text = `## Decision #${r.id}: ${r.title}\n`;
   if (r.status && r.status !== 'active') text += `**Status**: ${r.status}\n`;
   text += `**Decision**: ${r.decision}\n`;
-  text += `**Rationale**: ${r.rationale}\n`;
+  if (r.rationale?.trim()) text += `**Rationale**: ${r.rationale}\n`;
   if (r.alternatives) {
     try {
       const alts = JSON.parse(r.alternatives);

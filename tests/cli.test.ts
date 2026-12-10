@@ -299,7 +299,7 @@ describe('decide command', () => {
 
   it('saves the decision and prints its id', async () => {
     runInit(root, { scope: 'project', force: false });
-    await decide('Use', 'pnpm', '--why', 'faster installs', '--files', 'package.json, ', '--tags', 'tooling');
+    await decide('Use', 'pnpm', '--why', 'faster installs', '--files', `${path.join(root, 'package.json')}, `, '--tags', 'tooling');
     expect(out[0]).toMatch(/^Saved #\d+: Use pnpm$/);
     const db = initDatabase(path.join(root, '.claude', 'project-memory.db'));
     const row = db.prepare("SELECT rationale, tags FROM decisions WHERE title = 'Use pnpm'").get() as { rationale: string; tags: string };
@@ -308,6 +308,22 @@ describe('decide command', () => {
     expect(row.rationale).toBe('faster installs');
     expect(JSON.parse(row.tags)).toEqual(['tooling']);
     expect(files.map(f => f.file_path)).toEqual(['package.json']);
+  });
+
+  it('resolves --files against the directory the command runs in', async () => {
+    const { vi } = await import('vitest');
+    runInit(root, { scope: 'project', force: false });
+    fs.mkdirSync(path.join(root, 'src'));
+    const cwd = vi.spyOn(process, 'cwd').mockReturnValue(path.join(root, 'src'));
+    try {
+      await decide('Result objects only', '--files', 'app.ts');
+    } finally {
+      cwd.mockRestore();
+    }
+    const db = initDatabase(path.join(root, '.claude', 'project-memory.db'));
+    const files = db.prepare('SELECT file_path FROM decision_files').all() as Array<{ file_path: string }>;
+    db.close();
+    expect(files.map(f => f.file_path)).toEqual(['src/app.ts']);
   });
 
   it('says which decision a near-duplicate replaced', async () => {

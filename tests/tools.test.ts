@@ -46,6 +46,20 @@ describe('MCP Tool Handlers', () => {
       expect(result.title).not.toContain(key);
     });
 
+    it('keeps ordinary prose about credentials intact', () => {
+      const prose = [
+        'token: rotate every 30 days',
+        'password = bcrypt, cost 12',
+        'Store the API key in the OS keychain, never in .env',
+        'Auth uses short-lived JWT access tokens and refresh tokens in httpOnly cookies',
+      ];
+      for (const text of prose) {
+        const result = handleSaveDecision(db, sessionId, { title: text, decision: text, rationale: text });
+        const row = db.prepare('SELECT title, decision, rationale FROM decisions WHERE id = ?').get(result.id) as Record<string, string>;
+        expect(row, text).toEqual({ title: text, decision: text, rationale: text });
+      }
+    });
+
     it('saves a decision and returns ID', () => {
       const result = handleSaveDecision(db, sessionId, {
         title: 'Use JWT',
