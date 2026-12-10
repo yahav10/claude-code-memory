@@ -9,6 +9,7 @@ import { handleQueryMemory } from '../src/tools/query-memory.js';
 import { handleListRecent } from '../src/tools/list-recent.js';
 import { handleUpdateDecision } from '../src/tools/update-decision.js';
 import { handleGetStats } from '../src/tools/get-stats.js';
+import { j, fake } from './helpers/fake-secrets.js';
 
 describe('MCP Tool Handlers', () => {
   let db: Database.Database;
@@ -27,6 +28,24 @@ describe('MCP Tool Handlers', () => {
   });
 
   describe('save_decision', () => {
+    it('redacts credentials in every stored text field', () => {
+      const key = j('sk-', 'ant-', 'api03-', fake(28, 7));
+      const result = handleSaveDecision(db, sessionId, {
+        title: `Rotate ${key}`,
+        decision: `Use ${key} only in CI`,
+        rationale: `Leaked ${key} before`,
+        context: `Found ${key}`,
+        consequences: `Revoke ${key}`,
+        alternatives: [`Keep ${key}`],
+      });
+      const row = db.prepare('SELECT * FROM decisions WHERE id = ?').get(result.id) as Record<string, string>;
+      for (const field of ['title', 'decision', 'rationale', 'context', 'consequences', 'alternatives']) {
+        expect(row[field], field).not.toContain(key);
+        expect(row[field], field).toContain('[redacted]');
+      }
+      expect(result.title).not.toContain(key);
+    });
+
     it('saves a decision and returns ID', () => {
       const result = handleSaveDecision(db, sessionId, {
         title: 'Use JWT',

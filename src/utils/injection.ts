@@ -43,7 +43,8 @@ function parseTags(raw: string | null): string[] {
 
 export function formatLine(d: InjectionDecision): string {
   const tags = d.tags.length > 0 ? ` [${d.tags.slice(0, 3).join(', ')}]` : '';
-  return `- #${d.id}${tags} ${clip(d.title, 90)}: ${clip(d.decision, 200)} (why: ${clip(d.rationale, 140)})`;
+  const why = d.rationale.trim() ? ` (why: ${clip(d.rationale, 140)})` : '';
+  return `- #${d.id}${tags} ${clip(d.title, 90)}: ${clip(d.decision, 200)}${why}`;
 }
 
 export interface RenderedBlock {

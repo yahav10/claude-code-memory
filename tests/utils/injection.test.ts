@@ -80,6 +80,12 @@ describe('renderBlock', () => {
   it('puts the id in every line so the agent can call get_decisions', () => {
     expect(formatLine(fake(42))).toContain('#42');
   });
+
+  it('leaves out the why when a decision was saved without a rationale', () => {
+    expect(formatLine(fake(7, { rationale: '' }))).not.toContain('(why:');
+    expect(formatLine(fake(7, { rationale: '  ' }))).not.toContain('(why:');
+    expect(formatLine(fake(7))).toContain('(why: Because Y)');
+  });
 });
 
 describe('selectForFile', () => {

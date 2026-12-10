@@ -1,5 +1,6 @@
 import type Database from 'better-sqlite3';
 import { findSimilarDecisions, type SimilarDecision } from '../utils/jaccard.js';
+import { redactSecrets } from '../utils/redact.js';
 
 interface SaveDecisionArgs {
   title: string;
@@ -22,8 +23,20 @@ export interface SaveDecisionResult {
 export function handleSaveDecision(
   db: Database.Database,
   sessionId: string,
-  args: SaveDecisionArgs,
+  rawArgs: SaveDecisionArgs,
 ): SaveDecisionResult {
+  // Every save path (MCP tool, /decide, the decide command) can carry pasted credentials, and the
+  // text later reaches CLAUDE.md through sync-claudemd. Redact once, here, for all of them.
+  const args: SaveDecisionArgs = {
+    ...rawArgs,
+    title: redactSecrets(rawArgs.title),
+    decision: redactSecrets(rawArgs.decision),
+    rationale: redactSecrets(rawArgs.rationale),
+    context: rawArgs.context === undefined ? undefined : redactSecrets(rawArgs.context),
+    consequences: rawArgs.consequences === undefined ? undefined : redactSecrets(rawArgs.consequences),
+    alternatives: rawArgs.alternatives?.map(redactSecrets),
+  };
+
   const result = db.prepare(`
     INSERT INTO decisions (title, context, decision, rationale, alternatives, consequences, session_id, tags)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
