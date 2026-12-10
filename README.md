@@ -150,7 +150,17 @@ Every session is smarter than the last:
 
 - **Idempotent** — sessions already captured are skipped, so nothing is double-saved.
 - **Never slows Claude Code down** — the hook hands the session to a background worker and returns immediately, so extraction isn't cut off by Claude Code's SessionEnd time limit.
-- **No key? No problem** — without an Anthropic API key it stores session metadata only (no extraction), and you can still save decisions explicitly via `save_decision`.
+- **No key? No problem** — without an Anthropic API key it stores session metadata only (no extraction). Record decisions yourself instead (see below).
+
+### Record a decision yourself
+
+No API key needed. From the terminal:
+
+```bash
+npx claude-session-memory decide "Handlers return a Result object, never a bare number" --why "uniform error handling" --files src/app.ts
+```
+
+Or inside Claude Code, type `/decide handlers return a Result object`. `init` installs this slash command in `.claude/commands/decide.md`. Claude saves the decision through the `save_decision` tool, filling in the reason and the files from the conversation. Both paths redact credentials before storing, like automatic capture.
 - **Secrets stay home** — before anything is sent for extraction or stored, the text Claude Code wraps around your messages (`!` command output, slash-command echoes, system reminders) is dropped, and API keys, tokens, passwords, private keys and connection-string passwords are replaced with `[redacted]`. File paths, commit SHAs and branch names are kept.
 - **Pick the model** — extraction uses Claude Haiku by default; set `CLAUDE_SESSION_MEMORY_MODEL` to override.
 - The 5-minute auto-import in the web dashboard still works too; the hook just makes capture immediate.
@@ -273,6 +283,7 @@ Recall only: sessions in these agents are not captured, so decisions still come 
 | Command | Description |
 |---------|-------------|
 | `npx claude-session-memory init` | 🏁 Initialize project memory |
+| `npx claude-session-memory decide "<text>"` | ✍️ Record a decision by hand (`--why`, `--files`, `--tags`, `--title`); no API key needed |
 | `npx claude-session-memory workspace-setup [dir]` | 🔗 Share context memory across all sub-projects in a workspace |
 | `npx claude-session-memory export` | 📤 Export decisions (JSON/Markdown/CSV) |
 | `npx claude-session-memory import <file>` | 📥 Import decisions from JSON |

@@ -240,3 +240,33 @@ describe('push hooks', () => {
     }
   });
 });
+
+describe('/decide slash command', () => {
+  let tmpDir: string;
+  const commandPath = () => path.join(tmpDir, '.claude', 'commands', 'decide.md');
+
+  beforeEach(() => {
+    tmpDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ccm-decide-cmd-')));
+    fs.mkdirSync(path.join(tmpDir, '.git'));
+  });
+
+  afterEach(() => {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it('init writes a /decide command that saves through the MCP tool', () => {
+    runInit(tmpDir, { scope: 'project', force: false, pushHooks: false });
+    const content = fs.readFileSync(commandPath(), 'utf-8');
+    expect(content).toMatch(/^---\ndescription: /);
+    expect(content).toContain('argument-hint:');
+    expect(content).toContain('save_decision');
+    expect(content).toContain('$ARGUMENTS');
+  });
+
+  it('init keeps a /decide command the user edited', () => {
+    fs.mkdirSync(path.dirname(commandPath()), { recursive: true });
+    fs.writeFileSync(commandPath(), 'my own version\n');
+    runInit(tmpDir, { scope: 'project', force: false, pushHooks: false });
+    expect(fs.readFileSync(commandPath(), 'utf-8')).toBe('my own version\n');
+  });
+});

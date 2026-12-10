@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **`decide` command.** `claude-session-memory decide "<text>" [--why] [--files] [--tags] [--title]` records a decision without a transcript or an API key. The title defaults to the first sentence. Files are stored project-relative, so the pre-edit hook finds them.
+- **`/decide` slash command.** `init` installs `.claude/commands/decide.md`, which has Claude save the decision through the `save_decision` tool with the reason and files from the conversation. An existing file is never overwritten.
+
+### Fixed
+- `import` copied `superseded_by` as the exporting machine's id. The import failed with a foreign-key error when that id did not exist locally, and pointed at an unrelated decision when it did. Ids are now mapped to this machine's rows, and an unresolvable target is left empty. A `session_id` missing from the export no longer fails the import.
+- Injected decisions without a rationale no longer end in an empty `(why: )`.
+
+### Security
+- The `save_decision` MCP tool stored text as given. Every save path now redacts credentials in the title, decision, rationale, context, consequences and alternatives. Before this, a pasted key could reach a committed CLAUDE.md through `sync-claudemd`.
+
 ## [0.6.1] - 2026-12-07
 
 ### Fixed

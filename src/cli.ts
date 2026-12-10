@@ -336,6 +336,13 @@ export function runInit(projectRoot: string, options: InitOptions): void {
   const instructionsPath = path.join(claudeDir, 'memory-instructions.md');
   fs.copyFileSync(templatePath, instructionsPath);
 
+  // 5b. /decide slash command. Never overwrite: the user may have edited it.
+  const decideCommandPath = path.join(claudeDir, 'commands', 'decide.md');
+  if (!fs.existsSync(decideCommandPath)) {
+    fs.mkdirSync(path.dirname(decideCommandPath), { recursive: true });
+    fs.copyFileSync(path.join(__dirname, '..', 'templates', 'commands', 'decide.md'), decideCommandPath);
+  }
+
   // 6. Update CLAUDE.md
   const claudeMdPath = path.join(projectRoot, 'CLAUDE.md');
   const snippetPath = path.join(__dirname, '..', 'templates', 'claude-md-snippet.md');
