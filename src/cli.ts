@@ -635,6 +635,36 @@ program
     }
   });
 
+const splitList = (value?: string): string[] =>
+  (value ?? '').split(',').map(s => s.trim()).filter(Boolean);
+
+program
+  .command('decide <text...>')
+  .description('Record a decision by hand (no API key needed)')
+  .option('--why <text>', 'Why it was decided')
+  .option('--title <text>', 'Short title (default: the first sentence)')
+  .option('--files <list>', 'Comma-separated files the decision applies to')
+  .option('--tags <list>', 'Comma-separated tags')
+  .action(async (words: string[], opts: { why?: string; title?: string; files?: string; tags?: string }) => {
+    try {
+      const { runDecide } = await import('./decide.js');
+      const result = runDecide(process.env.PROJECT_ROOT || findProjectRoot(), {
+        text: words.join(' '),
+        why: opts.why,
+        title: opts.title,
+        files: splitList(opts.files),
+        tags: splitList(opts.tags),
+      });
+      const lines = [`Saved #${result.id}: ${result.title}`];
+      if (result.autoSuperseded) lines.push(`Replaced #${result.autoSuperseded.join(', #')} (very similar).`);
+      for (const s of result.similarDecisions ?? []) lines.push(`Similar: #${s.id} ${s.title}`);
+      process.stdout.write(lines.join('\n') + '\n');
+    } catch (error) {
+      console.error(`Error: ${(error as Error).message}`);
+      process.exitCode = 1;
+    }
+  });
+
 program
   .command('agent-hooks <agent>')
   .description('Recall decisions in Codex or Cursor too: installs their session-start hook (and Codex\'s pre-edit hook) in your user hooks file')

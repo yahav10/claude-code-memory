@@ -260,6 +260,72 @@ describe('CLI import', () => {
   });
 });
 
+describe('decide command', () => {
+  let root: string;
+  let saved: string | undefined;
+  let out: string[];
+  let err: string[];
+  let spies: Array<{ mockRestore: () => void }>;
+
+  async function decide(...args: string[]) {
+    const { program } = await import('../src/cli.js');
+    program.exitOverride();
+    program.commands.find(c => c.name() === 'decide')!.exitOverride();
+    await program.parseAsync(['decide', ...args], { from: 'user' });
+  }
+
+  beforeEach(async () => {
+    const { vi } = await import('vitest');
+    root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ccm-decide-cli-')));
+    fs.mkdirSync(path.join(root, '.git'));
+    saved = process.env.PROJECT_ROOT;
+    process.env.PROJECT_ROOT = root;
+    out = [];
+    err = [];
+    spies = [
+      vi.spyOn(process.stdout, 'write').mockImplementation(((chunk: unknown) => { out.push(...String(chunk).split('\n').filter(Boolean)); return true; }) as any),
+      vi.spyOn(console, 'error').mockImplementation((...a: unknown[]) => { err.push(a.join(' ')); }),
+    ];
+    process.exitCode = undefined;
+  });
+
+  afterEach(() => {
+    spies.forEach(s => s.mockRestore());
+    if (saved === undefined) delete process.env.PROJECT_ROOT;
+    else process.env.PROJECT_ROOT = saved;
+    process.exitCode = undefined;
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  it('saves the decision and prints its id', async () => {
+    runInit(root, { scope: 'project', force: false });
+    await decide('Use', 'pnpm', '--why', 'faster installs', '--files', 'package.json, ', '--tags', 'tooling');
+    expect(out[0]).toMatch(/^Saved #\d+: Use pnpm$/);
+    const db = initDatabase(path.join(root, '.claude', 'project-memory.db'));
+    const row = db.prepare("SELECT rationale, tags FROM decisions WHERE title = 'Use pnpm'").get() as { rationale: string; tags: string };
+    const files = db.prepare('SELECT file_path FROM decision_files').all() as Array<{ file_path: string }>;
+    db.close();
+    expect(row.rationale).toBe('faster installs');
+    expect(JSON.parse(row.tags)).toEqual(['tooling']);
+    expect(files.map(f => f.file_path)).toEqual(['package.json']);
+  });
+
+  it('says which decision a near-duplicate replaced', async () => {
+    runInit(root, { scope: 'project', force: false });
+    await decide('Use pnpm for installs');
+    out.length = 0;
+    await decide('Use pnpm for installs');
+    expect(out.join('\n')).toMatch(/Replaced #1 \(very similar\)\./);
+  });
+
+  it('exits 1 with the init hint when the project has no memory', async () => {
+    await decide('Use pnpm');
+    expect(process.exitCode).toBe(1);
+    expect(err.join('\n')).toContain('Run "claude-session-memory init" first');
+    expect(fs.existsSync(path.join(root, '.claude', 'project-memory.db'))).toBe(false);
+  });
+});
+
 describe('hook command', () => {
   it('ignores flags and arguments it does not know, so a newer hook config never fails a session', async () => {
     const { program } = await import('../src/cli.js');
