@@ -1,6 +1,6 @@
 {
   "name": "claude-session-memory",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "description": "Persistent project memory for Claude Code — track architectural decisions and query them conversationally",
   "homepage": "https://claude-session-memory.vercel.app",
   "type": "module",
