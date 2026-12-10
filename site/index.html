@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>claude-session-memory: stop your agent undoing decisions you already made</title>
+<title>claude-session-memory: show your agent the decisions you already made</title>
 <meta name="description" content="Saves decisions from your Claude Code sessions and shows the relevant ones to Claude Code and Codex before they edit a file. Local SQLite, MIT licensed.">
 <link rel="preload" href="fonts/schibsted-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
@@ -25,8 +25,8 @@
 
 <main id="top">
   <section class="hero">
-    <h1>Your agent undoes what you settled two sessions ago.</h1>
-    <p class="lede">It never saw the decision. This shows Claude Code and Codex the relevant ones just before they edit a file. Runs locally in SQLite.</p>
+    <h1>Your agent can't follow a decision it never saw.</h1>
+    <p class="lede">Saves the decisions you settle in coding sessions and shows them to Claude Code and Codex when they start and before they edit a file. Runs locally in SQLite.</p>
     <div class="install" role="group" aria-label="Install command">
       <code>npx claude-session-memory init</code>
       <button type="button" class="copy" data-copy="npx claude-session-memory init">Copy</button>
@@ -35,7 +35,7 @@
 
   <section class="demo" aria-labelledby="demo-title">
     <h2 id="demo-title" class="sr">Demo</h2>
-    <p class="demo-lead">The request below would break a decision recorded earlier. Watch what the agent is shown before it edits.</p>
+    <p class="demo-lead">One project, one request, two runs. The decision to return a Result object is recorded in memory, and nowhere in the code.</p>
     <div class="stage">
       <div class="pane session">
         <div class="pane-head">
@@ -53,7 +53,7 @@
         <p class="ledger-note" id="ledger-note" aria-live="polite">Waiting for a session.</p>
       </aside>
     </div>
-    <p class="caption">Hook output and the agent's reply are from a real Codex 0.169 run on a demo project, shortened for display. The agent does not always follow a decision it is shown. It did here.</p>
+    <p class="caption">Real Codex 0.169 runs on a scratch project, shortened for display, one run of each case. Here the file started with a bare <code>return 1;</code>. When the contract was also visible in the code, Codex kept it in 4 of 4 runs without memory, so memory matters most for decisions the code doesn't show. In the run above the session-start recall had already given the agent the decision before the pre-edit hook fired. The agent does not always follow a decision it is shown.</p>
   </section>
 
   <section class="flow" aria-labelledby="flow-title">

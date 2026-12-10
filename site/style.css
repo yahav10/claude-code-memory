@@ -110,6 +110,8 @@ h1 { font: 800 clamp(2.1rem, 4.6vw, 3.4rem)/1.06 var(--sans); letter-spacing: -0
 .ghost:active { transform: scale(0.95); }
 #term { margin: 0; padding: 1.1rem 1.1rem 1.4rem; min-height: 25rem; font: 400 0.84rem/1.55 var(--mono); white-space: pre-wrap; word-break: break-word; }
 #term .dim { color: var(--term-dim); }
+#term .head { color: var(--term-dim); font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; font-size: 0.72rem; margin: 0 0 0.5rem; padding-top: 0.2rem; border-top: 1px solid var(--term-line); }
+#term .head:first-child { border-top: 0; }
 #term .you { color: #fff; }
 #term .inject { color: var(--term-inject); display: block; border-left: 3px solid var(--decision); padding-left: 0.8rem; margin: 0.4rem 0; }
 #term .add { color: var(--term-add); }
